@@ -50,6 +50,7 @@
                 case 'lock': return <svg className={cls} {...props} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>;
                 case 'settings': return <svg className={cls} {...props} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1.2 1.84l-1.57.7a2 2 0 0 1-2.11-.45l-.13-.13a2 2 0 0 0-2.83 0l-.31.31a2 2 0 0 0 0 2.83l.13.13a2 2 0 0 1 .45 2.11l-.7 1.57a2 2 0 0 1-1.84 1.2H4a2 2 0 0 0-2 2v.44a2 2 0 0 0 2 2h.18a2 2 0 0 1 1.2 1.84l.7 1.57a2 2 0 0 1 .45 2.11l-.13.13a2 2 0 0 0 0 2.83l.31.31a2 2 0 0 0 2.83 0l.13-.13a2 2 0 0 1 2.11-.45l1.57-.7a2 2 0 0 1 1.84 1.2V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1.2-1.84l1.57-.7a2 2 0 0 1 2.11.45l.13.13a2 2 0 0 0 2.83 0l.31-.31a2 2 0 0 0 0-2.83l-.13-.13a2 2 0 0 1-.45-2.11l.7-1.57a2 2 0 0 1 1.84-1.2H20a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2h-.18a2 2 0 0 1-1.2-1.84l-.7-1.57a2 2 0 0 1 .45-2.11l.13-.13a2 2 0 0 0 0-2.83l-.31-.31a2 2 0 0 0-2.83 0l-.13.13a2 2 0 0 1-2.11-.45l-1.57-.7A2 2 0 0 1 14 4.18V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>;
                 case 'copy': return <svg className={cls} {...props} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>;
+                case 'check-circle': return <svg className={cls} {...props} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>;
                 default: return <svg className={cls} {...props} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>;
             }
         };
@@ -129,10 +130,14 @@
             const [syncStatus, setSyncStatus] = useState("A carregar nuvem...");
             const [campaignPacingModal, setCampaignPacingModal] = useState(null);
 
-            const [compareMonthA, setCompareMonthA] = useState("2026-09");
-            const [compareMonthB, setCompareMonthB] = useState("2026-10");
+            const [compareMonthA, setCompareMonthA] = useState("2026-10");
+            const [compareMonthB, setCompareMonthB] = useState("2026-11");
 
             const isReadOnly = currentUser?.role === 'readonly';
+            const selectedMonthName = useMemo(() => {
+                return MONTHS_LIST.find(m => m.id === selectedMonth)?.name || selectedMonth;
+            }, [selectedMonth]);
+            const isClosedMonth = selectedMonth < currentMonthDefault;
 
             const cleanString = (str) => {
                 if (!str) return "";
@@ -192,6 +197,8 @@
                     authObj = { name: "Shaylla", role: "editor" };
                 } else if (u === "BU" && p === "#BUcontinuada") {
                     authObj = { name: "BU (Somente Leitura)", role: "readonly" };
+                    } else if (u === "Alex Ribeiro" && p === "Alex#2027") {
+                    authObj = { name: "Alex Ribeiro (Somente Leitura)", role: "readonly" };
                 } else {
                     setLoginError("Login ou senha incorretos.");
                     return;
@@ -344,6 +351,7 @@
 
             const formatBRL = (val) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0);
             const formatNum = (val) => new Intl.NumberFormat('pt-BR').format(Math.round(val || 0));
+            const formatPct = (val) => `${(Number(val) || 0).toFixed(1).replace('.', ',')}%`;
 
             const currentMonthBudgets = useMemo(() => {
                 return (budgetsByMonth && budgetsByMonth[selectedMonth]) || {};
@@ -654,6 +662,66 @@
                 });
             }, [currentMonthBudgets, daysInMonth, campaigns, selectedMonth, recalcTriggers, dMinus1DateStr]);
 
+            const executiveMonthlySummary = useMemo(() => {
+                let totalBudget = 0;
+                let totalSpent = 0;
+
+                const items = EXECUTIVE_PRODUCTS_CONFIG.map(({ key: prodKey, label }) => {
+                    const budget = Number(currentMonthBudgets[prodKey]) || 0;
+                    let spent = 0;
+
+                    const activeCamps = (campaigns || []).filter(
+                        c => c && c.name && !c.name.toLowerCase().includes('vex') && c.product === prodKey && (c.status || "Ativa") === "Ativa"
+                    );
+
+                    activeCamps.forEach(c => {
+                        const monthDaily = c?.dailyData?.[selectedMonth];
+                        if (monthDaily && typeof monthDaily === 'object') {
+                            Object.values(monthDaily).forEach(d => {
+                                spent += Number(d?.realized) || 0;
+                            });
+                        }
+                    });
+
+                    totalBudget += budget;
+                    totalSpent += spent;
+
+                    const diff = budget - spent;
+                    const absDiff = Math.abs(diff);
+                    const isOver = spent > budget;
+                    const pct = budget > 0 ? (spent / budget) * 100 : 0;
+
+                    return {
+                        prodKey,
+                        label,
+                        budget,
+                        spent,
+                        diff,
+                        absDiff,
+                        isOver,
+                        pct,
+                        activeCount: activeCamps.length
+                    };
+                });
+
+                const totalDiff = totalBudget - totalSpent;
+                const totalAbsDiff = Math.abs(totalDiff);
+                const totalIsOver = totalSpent > totalBudget;
+                const totalPct = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
+
+                return {
+                    items,
+                    totals: {
+                        totalBudget,
+                        totalSpent,
+                        totalDiff,
+                        totalAbsDiff,
+                        totalIsOver,
+                        totalPct
+                    }
+                };
+            }, [currentMonthBudgets, campaigns, selectedMonth]);
+
             const handleCopyExecutiveText = () => {
                 const lines = executiveSummaryList.map(item => {
                     const statusHeadline = item.isOver
@@ -661,9 +729,25 @@
                         : `Espaço para adicional de ${formatBRL(item.absDiff)}`;
                     return `${item.label} - ${statusHeadline}\n• Total Orçamento Setado (D-1: ${dMinus1DateStr}): ${formatBRL(item.totalSetadoD1)} (${item.activeCount} campanhas ativas)\n• Planejamento Diário Base: ${formatBRL(item.pacingIdealDaily)}`;
                 });
-                const fullText = `Resumo de Pacing & Saldo Diário (${selectedMonth}):\n\n${lines.join('\n\n')}`;
+                const fullText = `Resumo de Pacing & Saldo Diário (${selectedMonthName}):\n\n${lines.join('\n\n')}`;
                 navigator.clipboard.writeText(fullText);
-                alert("Resumo copiado para a área de transferência!");
+                alert("Resumo diário copiado para a área de transferência!");
+            };
+
+            const handleCopyMonthlyExecutiveText = () => {
+                const { items, totals } = executiveMonthlySummary;
+                const lines = items.map(item => {
+                    const statusText = item.isOver
+                        ? `Excedente de ${formatBRL(item.absDiff)}`
+                        : `Saldo de ${formatBRL(item.absDiff)}`;
+                    return `${item.label} (${formatPct(item.pct)} executado) - ${statusText}\n• Orçado: ${formatBRL(item.budget)} | Consumido: ${formatBRL(item.spent)}`;
+                });
+                const headerStatus = totals.totalIsOver
+                    ? `Excedente Total: ${formatBRL(totals.totalAbsDiff)}`
+                    : `Saldo Total: ${formatBRL(totals.totalAbsDiff)}`;
+                const fullText = `Fechamento Mensal: Orçado x Consumido (${selectedMonthName}):\nTotal Orçado: ${formatBRL(totals.totalBudget)} | Total Consumido: ${formatBRL(totals.totalSpent)} (${formatPct(totals.totalPct)}) | ${headerStatus}\n\n${lines.join('\n\n')}`;
+                navigator.clipboard.writeText(fullText);
+                alert("Resumo mensal (Orçado x Consumido) copiado para a área de transferência!");
             };
 
             const updateGridCell = (dayStr, field, val) => {
@@ -1096,6 +1180,7 @@
                 const targetCpaCost = matriculadosGoal > 0 ? budget / matriculadosGoal : 0;
 
                 const balance = budget - globalRealized; 
+                const execPct = budget > 0 ? (globalRealized / budget) * 100 : 0;
                 const totalDaysCount = daysInMonth.length || 30;
                 const suggestedPacing = totalDaysCount > 0 ? budget / totalDaysCount : 0;
 
@@ -1104,6 +1189,7 @@
                     globalRealized,
                     totalRealized,
                     balance,
+                    execPct,
                     totalCpq,
                     totalMatriculados,
                     cpqGoal,
@@ -1187,7 +1273,7 @@
                     const runRateCpq = (currentKPIs.totalCpq / pastDays) * totalDays;
                     const runRateMat = (currentKPIs.totalMatriculados / pastDays) * totalDays;
 
-                    let aiMessage = `🤖 Projeção Inteligente de Fechamento de Mês (${selectedProduct} - ${selectedMonth}):\n\n`;
+                    let aiMessage = `🤖 Projeção Inteligente de Fechamento de Mês (${selectedProduct} - ${selectedMonthName}):\n\n`;
                     aiMessage += `- Orçamento Disponível (Global): ${formatBRL(currentKPIs.budget)}\n`;
                     aiMessage += `- Consumo Projetado Global (Run-Rate): ${formatBRL(globalRunRateSpent)}\n`;
                     aiMessage += `- CPQ Projetado: ${formatNum(runRateCpq)} (Meta Global: ${formatNum(currentKPIs.cpqGoal)})\n`;
@@ -1254,6 +1340,200 @@
                     </div>
                 );
             }
+
+            const renderMonthlyExecutiveBlock = () => {
+                const { items, totals } = executiveMonthlySummary;
+                const cappedTotalPct = Math.min(totals.totalPct, 100);
+                return (
+                    <div className="space-y-4">
+                        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <h3 className="text-base font-bold text-slate-900">Fechamento Mensal: Orçado x Consumido ({selectedMonthName})</h3>
+                                    {isClosedMonth && (
+                                        <span className="bg-slate-800 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase">
+                                            Mês Encerrado
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-xs text-slate-500 mt-0.5">Comparativo consolidado entre o orçamento planejado (BAU) e o total efetivamente consumido no mês.</p>
+                            </div>
+                            <button
+                                onClick={handleCopyMonthlyExecutiveText}
+                                className="flex items-center gap-2 bg-unicesumar hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-xs font-semibold shadow-sm transition"
+                            >
+                                <Icon name="copy" className="w-4 h-4" /> Copiar Fechamento (Texto)
+                            </button>
+                        </div>
+
+                        <div className="bg-[#eceff8] border border-slate-200/80 rounded-2xl p-6 space-y-6">
+                            {/* Total Geral Consolidado */}
+                            <div className="bg-unicesumar text-white rounded-2xl p-5 shadow-md flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                <div>
+                                    <span className="text-[11px] font-semibold text-blue-200 uppercase tracking-wider">
+                                        TOTAL ORÇADO ({selectedMonthName.toUpperCase()})
+                                    </span>
+                                    <p className="text-2xl font-bold mt-1">{formatBRL(totals.totalBudget)}</p>
+                                    <p className="text-xs text-blue-200 mt-0.5">Soma dos 4 produtos principais</p>
+                                </div>
+
+                                <div className="border-t md:border-t-0 md:border-l border-white/15 pt-3 md:pt-0 md:pl-6 flex-1 max-w-xs w-full">
+                                    <span className="text-[11px] font-semibold text-blue-200 uppercase tracking-wider">
+                                        TOTAL CONSUMIDO NO MÊS
+                                    </span>
+                                    <p className="text-2xl font-bold text-emerald-300 mt-1">{formatBRL(totals.totalSpent)}</p>
+                                    <div className="flex items-center gap-2 mt-1.5">
+                                        <div className="w-full bg-white/15 h-1.5 rounded-full overflow-hidden">
+                                            <div className={`h-full rounded-full ${totals.totalIsOver ? 'bg-red-400' : 'bg-emerald-400'}`} style={{ width: `${cappedTotalPct}%` }}></div>
+                                        </div>
+                                        <span className="text-xs font-bold text-white whitespace-nowrap">{formatPct(totals.totalPct)}</span>
+                                    </div>
+                                </div>
+
+                                <div className="border-t md:border-t-0 md:border-l border-white/15 pt-3 md:pt-0 md:pl-6">
+                                    <span className="text-[11px] font-semibold text-blue-200 uppercase tracking-wider">
+                                        SALDO / DIFERENÇA MENSAL
+                                    </span>
+                                    <div className="mt-1">
+                                        <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold ${totals.totalIsOver ? 'bg-red-500/20 text-red-200 border border-red-400/40' : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'}`}>
+                                            {totals.totalIsOver ? `Excedente de +${formatBRL(totals.totalAbsDiff)}` : `Saldo de ${formatBRL(totals.totalAbsDiff)}`}
+                                        </span>
+                                    </div>
+                                    <p className="text-[11px] text-blue-200 mt-1">Orçado menos Consumido</p>
+                                </div>
+                            </div>
+
+                            {/* Cards por Produto */}
+                            {items.map(item => {
+                                const cappedPct = Math.min(item.pct, 100);
+                                return (
+                                    <div key={item.prodKey} className="space-y-2">
+                                        <h4 className="text-base md:text-lg text-slate-800 font-normal">
+                                            {item.label} - {item.isOver ? 'Excedente (Overbudget) de ' : 'Saldo não utilizado de '}
+                                            <strong className={`font-bold ${item.isOver ? 'text-red-700' : 'text-slate-900'}`}>
+                                                {formatBRL(item.absDiff)}
+                                            </strong>
+                                        </h4>
+
+                                        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                            <div>
+                                                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                                    ORÇADO NO MÊS (BAU)
+                                                </span>
+                                                <p className="text-2xl font-bold text-slate-900 mt-1">
+                                                    {formatBRL(item.budget)}
+                                                </p>
+                                                <p className="text-xs text-slate-500 mt-0.5">
+                                                    Verba planejada em {item.activeCount} campanhas ativas
+                                                </p>
+                                            </div>
+
+                                            <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6 flex-1 max-w-xs w-full">
+                                                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                                    CONSUMIDO NO MÊS
+                                                </span>
+                                                <p className="text-2xl font-bold text-blue-700 mt-1">
+                                                    {formatBRL(item.spent)}
+                                                </p>
+                                                <div className="flex items-center gap-2 mt-1.5">
+                                                    <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                                                        <div className={`h-full rounded-full ${item.isOver ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${cappedPct}%` }}></div>
+                                                    </div>
+                                                    <span className="text-xs font-bold text-slate-600 whitespace-nowrap">{formatPct(item.pct)}</span>
+                                                </div>
+                                            </div>
+
+                                            <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6">
+                                                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                                    STATUS FECHAMENTO
+                                                </span>
+                                                <div className="mt-1 flex items-center gap-2">
+                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${item.isOver ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                                                        {item.isOver ? `Acima em +${formatBRL(item.absDiff)}` : `Dentro/Saldo de ${formatBRL(item.absDiff)}`}
+                                                    </span>
+                                                </div>
+                                                <p className="text-[11px] text-slate-500 mt-1">
+                                                    {formatPct(item.pct)} do orçamento executado
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                );
+            };
+
+            const renderDailyExecutiveBlock = () => (
+                <div className="space-y-4">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div>
+                            <h3 className="text-base font-bold text-slate-900">Pacing Diário & Espaço para Adicional (D-1: {dMinus1DateStr})</h3>
+                            <p className="text-xs text-slate-500">Visão consolidada de orçamento setado (D-1: {dMinus1DateStr}) vs planejamento diário base, pronta para captura de tela ou envio.</p>
+                        </div>
+                        <button
+                            onClick={handleCopyExecutiveText}
+                            className="flex items-center gap-2 bg-indigo-700 hover:bg-indigo-800 text-white px-4 py-2 rounded-lg text-xs font-semibold shadow-sm transition"
+                        >
+                            <Icon name="copy" className="w-4 h-4" /> Copiar Pacing Diário (Texto)
+                        </button>
+                    </div>
+
+                    <div className="bg-[#eceff8] border border-slate-200/80 rounded-2xl p-6 space-y-6">
+                        {executiveSummaryList.map(item => (
+                            <div key={item.prodKey} className="space-y-2">
+                                <h4 className="text-base md:text-lg text-slate-800 font-normal">
+                                    {item.label} - {item.isOver ? 'Gap / Excedente de ' : 'Espaço para adicional de '}
+                                    <strong className={`font-bold ${item.isOver ? 'text-red-700' : 'text-slate-900'}`}>
+                                        {formatBRL(item.absDiff)}
+                                    </strong>
+                                </h4>
+
+                                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                    <div>
+                                        <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                            TOTAL ORÇAMENTO SETADO (D-1: {dMinus1DateStr})
+                                        </span>
+                                        <p className="text-2xl font-bold text-slate-900 mt-1">
+                                            {formatBRL(item.totalSetadoD1)}
+                                        </p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Soma do planejado em {item.activeCount} campanhas ativas
+                                        </p>
+                                    </div>
+
+                                    <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6">
+                                        <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                            PLANEJAMENTO DIÁRIO BASE
+                                        </span>
+                                        <p className="text-2xl font-bold text-purple-700 mt-1">
+                                            {formatBRL(item.pacingIdealDaily)}
+                                        </p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Meta diária para o dia de hoje
+                                        </p>
+                                    </div>
+
+                                    <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6">
+                                        <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                                            STATUS VS PLANEJADO
+                                        </span>
+                                        <div className="mt-1 flex items-center gap-2">
+                                            <span className={`px-3 py-1 rounded-full text-xs font-bold ${item.isOver ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                                                {item.isOver ? `Acima em +${formatBRL(item.diff)}` : `Dentro/Abaixo em ${formatBRL(item.diff)}`}
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-500 mt-1">
+                                            Diferença em relação à meta diária de hoje
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
 
             return (
                 <div className="max-w-[98rem] mx-auto px-4 py-6">
@@ -1390,72 +1670,18 @@
                     )}
 
                     {activeTab === "executive" && (
-                        <div className="space-y-4">
-                            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                                <div>
-                                    <h3 className="text-base font-bold text-slate-900">Resumo Consolidado de Pacing por Produto</h3>
-                                    <p className="text-xs text-slate-500">Visão consolidada de orçamento setado (D-1: {dMinus1DateStr}) vs planejamento diário base, pronta para captura de tela ou envio.</p>
-                                </div>
-                                <button
-                                    onClick={handleCopyExecutiveText}
-                                    className="flex items-center gap-2 bg-indigo-700 hover:bg-indigo-800 text-white px-4 py-2 rounded-lg text-xs font-semibold shadow-sm transition"
-                                >
-                                    <Icon name="copy" className="w-4 h-4" /> Copiar Resumo (Texto)
-                                </button>
-                            </div>
-
-                            <div className="bg-[#eceff8] border border-slate-200/80 rounded-2xl p-6 space-y-6">
-                                {executiveSummaryList.map(item => (
-                                    <div key={item.prodKey} className="space-y-2">
-                                        <h4 className="text-base md:text-lg text-slate-800 font-normal">
-                                            {item.label} - {item.isOver ? 'Gap / Excedente de ' : 'Espaço para adicional de '}
-                                            <strong className={`font-bold ${item.isOver ? 'text-red-700' : 'text-slate-900'}`}>
-                                                {formatBRL(item.absDiff)}
-                                            </strong>
-                                        </h4>
-
-                                        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                                            <div>
-                                                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                                                    TOTAL ORÇAMENTO SETADO (D-1: {dMinus1DateStr})
-                                                </span>
-                                                <p className="text-2xl font-bold text-slate-900 mt-1">
-                                                    {formatBRL(item.totalSetadoD1)}
-                                                </p>
-                                                <p className="text-xs text-slate-500 mt-0.5">
-                                                    Soma do planejado em {item.activeCount} campanhas ativas
-                                                </p>
-                                            </div>
-
-                                            <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6">
-                                                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                                                    PLANEJAMENTO DIÁRIO BASE
-                                                </span>
-                                                <p className="text-2xl font-bold text-purple-700 mt-1">
-                                                    {formatBRL(item.pacingIdealDaily)}
-                                                </p>
-                                                <p className="text-xs text-slate-500 mt-0.5">
-                                                    Meta diária para o dia de hoje
-                                                </p>
-                                            </div>
-
-                                            <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-3 md:pt-0 md:pl-6">
-                                                <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                                                    STATUS VS PLANEJADO
-                                                </span>
-                                                <div className="mt-1 flex items-center gap-2">
-                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${item.isOver ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
-                                                        {item.isOver ? `Acima em +${formatBRL(item.diff)}` : `Dentro/Abaixo em ${formatBRL(item.diff)}`}
-                                                    </span>
-                                                </div>
-                                                <p className="text-[11px] text-slate-500 mt-1">
-                                                    Diferença em relação à meta diária de hoje
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
+                        <div className="space-y-8">
+                            {isClosedMonth ? (
+                                <>
+                                    {renderMonthlyExecutiveBlock()}
+                                    {renderDailyExecutiveBlock()}
+                                </>
+                            ) : (
+                                <>
+                                    {renderDailyExecutiveBlock()}
+                                    {renderMonthlyExecutiveBlock()}
+                                </>
+                            )}
                         </div>
                     )}
 
@@ -1694,6 +1920,14 @@
                                                 <span className="text-slate-500">Orçamento B:</span>
                                                 <span className="font-bold text-blue-700">{formatBRL(statsB.mBudget)}</span>
                                             </div>
+                                            <div className="flex justify-between text-sm pt-2 border-t border-slate-200">
+                                                <span className="text-slate-500">Consumido A:</span>
+                                                <span className="font-bold">{formatBRL(statsA.mSpent)}</span>
+                                            </div>
+                                            <div className="flex justify-between text-sm">
+                                                <span className="text-slate-500">Consumido B:</span>
+                                                <span className="font-bold text-emerald-700">{formatBRL(statsB.mSpent)}</span>
+                                            </div>
                                         </div>
 
                                         <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3">
@@ -1727,6 +1961,69 @@
 
                     {activeTab === "pacing" && (
                         <div className="space-y-6">
+                            {/* Resumo Mensal: Orçado x Consumido do Produto */}
+                            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-3 mb-4 border-b border-slate-100">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                            Resumo do Mês ({selectedMonthName}) — Orçado x Consumido ({selectedProduct})
+                                        </span>
+                                        {isClosedMonth && (
+                                            <span className="bg-slate-800 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                                                Mês Encerrado
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className={`px-3 py-1 rounded-full text-xs font-bold ${currentKPIs.balance >= 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
+                                        {currentKPIs.balance >= 0
+                                            ? `Dentro do Orçado • Saldo de ${formatBRL(currentKPIs.balance)}`
+                                            : `Excedente (Overbudget) de ${formatBRL(Math.abs(currentKPIs.balance))}`}
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+                                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80">
+                                        <span className="text-[11px] font-semibold text-slate-500 uppercase">Orçado no Mês (BAU)</span>
+                                        <p className="text-xl font-bold text-slate-900 mt-1">{formatBRL(currentKPIs.budget)}</p>
+                                    </div>
+
+                                    <div className="bg-blue-50/60 rounded-xl p-3.5 border border-blue-200/80">
+                                        <span className="text-[11px] font-semibold text-blue-700 uppercase">Consumido no Mês (Total)</span>
+                                        <p className="text-xl font-bold text-blue-800 mt-1">{formatBRL(currentKPIs.globalRealized)}</p>
+                                        {selectedTool !== 'Todas' && (
+                                            <p className="text-[11px] text-blue-600 mt-0.5">Filtro {selectedTool}: {formatBRL(currentKPIs.totalRealized)}</p>
+                                        )}
+                                    </div>
+
+                                    <div className={`rounded-xl p-3.5 border ${currentKPIs.balance >= 0 ? 'bg-emerald-50/60 border-emerald-200/80' : 'bg-red-50/60 border-red-200/80'}`}>
+                                        <span className={`text-[11px] font-semibold uppercase ${currentKPIs.balance >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+                                            {currentKPIs.balance >= 0 ? 'Saldo Não Utilizado' : 'Excedente Gasto'}
+                                        </span>
+                                        <p className={`text-xl font-bold mt-1 ${currentKPIs.balance >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+                                            {currentKPIs.balance >= 0 ? `+${formatBRL(currentKPIs.balance)}` : formatBRL(currentKPIs.balance)}
+                                        </p>
+                                    </div>
+
+                                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80">
+                                        <div className="flex justify-between items-center mb-1.5">
+                                            <span className="text-[11px] font-semibold text-slate-500 uppercase">% Executado</span>
+                                            <span className={`text-sm font-bold ${currentKPIs.execPct > 100 ? 'text-red-700' : 'text-slate-900'}`}>
+                                                {formatPct(currentKPIs.execPct)}
+                                            </span>
+                                        </div>
+                                        <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                                            <div
+                                                className={`h-full rounded-full ${currentKPIs.execPct > 100 ? 'bg-red-500' : 'bg-emerald-600'}`}
+                                                style={{ width: `${Math.min(currentKPIs.execPct, 100)}%` }}
+                                            ></div>
+                                        </div>
+                                        <p className="text-[11px] text-slate-500 mt-1.5">
+                                            Média diária gasta: {formatBRL(daysInMonth.length > 0 ? currentKPIs.globalRealized / daysInMonth.length : 0)}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
                                 <div className="flex flex-wrap items-center gap-4">
                                     <div>
@@ -2033,7 +2330,7 @@
                     {activeTab === "reports" && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-                                <h3 className="text-lg font-bold text-slate-900 mb-4">Investimento por Ferramenta ({selectedMonth})</h3>
+                                <h3 className="text-lg font-bold text-slate-900 mb-4">Investimento por Ferramenta ({selectedMonthName})</h3>
                                 <div className="space-y-4">
                                     <div>
                                         <div className="flex justify-between text-sm mb-1 text-slate-700">
@@ -2084,7 +2381,7 @@
                                 <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-3">
                                     <div>
                                         <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                                            <Icon name="calendar" className="text-blue-700" /> Gestão de Orçamento ({selectedMonth}): {campaignPacingModal.name}
+                                            <Icon name="calendar" className="text-blue-700" /> Gestão de Orçamento ({selectedMonthName}): {campaignPacingModal.name}
                                         </h3>
                                         <p className="text-xs text-slate-500 mt-0.5">As alterações de verba ocorrem estritamente às terças-feiras | Produto: {campaignPacingModal.product}</p>
                                     </div>
